@@ -430,6 +430,18 @@ describe("runMcpFlow think-tag balance across tool rounds", () => {
 		expect(thinkBalance(streamedText(updates))).toBe(0);
 	});
 
+	it("does not duplicate a closer the content delta already starts with", async () => {
+		scriptRounds([
+			{
+				deltas: [{ reasoning: "planning" }, { content: "</think>Calling now." }],
+			},
+		]);
+
+		const { updates } = await runFlow();
+
+		expect(streamedText(updates)).toBe("<think>planning</think>Calling now.");
+	});
+
 	it("streams no stray closer when the opener was never streamed", async () => {
 		// Content streams first, then tool-call deltas mute the stream, then
 		// reasoning opens a think block the client never saw. A bare "</think>"

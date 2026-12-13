@@ -22,6 +22,27 @@ export function unescapeThinkTags(text: string): string {
 	return text.replace(ESCAPED_TAG_REGEX, "<$1");
 }
 
+const LEADING_CLOSER = /^[ \t\r\n]*<\/think>/i;
+
+/**
+ * Close a think block opened from a separate reasoning channel.
+ * `flushed` is the escaper tail that still belongs inside the block.
+ * A content delta may already start with `</think>` — some providers send both
+ * `reasoning_content` and a content chunk that begins with the closer. Prepending
+ * another one leaves a literal tag in the answer. A closer with only whitespace
+ * around it contributes no answer text.
+ */
+export function closeOpenThinkBlock(
+	content: string,
+	flushed: string
+): { closer: string; rest: string } {
+	const closer = `${flushed}</think>`;
+	const match = LEADING_CLOSER.exec(content);
+	if (!match) return { closer, rest: content };
+	const rest = content.slice(match[0].length);
+	return { closer, rest: rest.trim() === "" ? "" : rest };
+}
+
 /** length of the longest suffix of `text` that could still grow into a tag */
 function partialTagLength(text: string): number {
 	const start = text.lastIndexOf("<");

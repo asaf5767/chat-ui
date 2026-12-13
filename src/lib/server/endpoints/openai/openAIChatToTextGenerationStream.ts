@@ -1,7 +1,11 @@
 import type { TextGenerationStreamOutput } from "@huggingface/inference";
 import type OpenAI from "openai";
 import type { Stream } from "openai/streaming";
-import { createThinkTagEscaper, escapeThinkTags } from "$lib/utils/escapeThinkTags";
+import {
+	closeOpenThinkBlock,
+	createThinkTagEscaper,
+	escapeThinkTags,
+} from "$lib/utils/escapeThinkTags";
 
 /**
  * Transform a stream of OpenAI.Chat.ChatCompletion into a stream of TextGenerationStreamOutput
@@ -129,21 +133,22 @@ export async function* openAIChatToTextGenerationStream(
 		}
 
 		if (content && content.length > 0) {
-			const trimmed = content.trim();
-			// Allow <think> tags in content to pass through (for models like DeepSeek R1)
-			if (thinkOpen && trimmed === "</think>") {
-				// close once without duplicating the tag
-				combined += reasoningEscaper.flush() + "</think>";
-				thinkOpen = false;
-			} else if (thinkOpen) {
-				combined += reasoningEscaper.flush() + "</think>" + content;
+			if (thinkOpen) {
+				// Allow <think> tags in content to pass through (for models like DeepSeek R1).
+				// A content delta that already starts with the closer must not be closed twice.
+				const closed = closeOpenThinkBlock(content, reasoningEscaper.flush());
+				combined += closed.closer + closed.rest;
 				thinkOpen = false;
 			} else {
 				combined += content;
 			}
 		}
 
-		if (last) combined += reasoningEscaper.flush();
+		if (last && thinkOpen) {
+			// Reasoning-only streams never send a content delta to close the block.
+			combined += reasoningEscaper.flush() + "</think>";
+			thinkOpen = false;
+		} else if (last) combined += reasoningEscaper.flush();
 
 		// Accumulate the combined token into the full text
 		generatedText += combined;
@@ -163,10 +168,12 @@ export async function* openAIChatToTextGenerationStream(
 	}
 
 	const heldReasoning = reasoningEscaper.flush();
-	if (heldReasoning) {
-		generatedText += heldReasoning;
+	const tail = thinkOpen ? heldReasoning + "</think>" : heldReasoning;
+	thinkOpen = false;
+	if (tail) {
+		generatedText += tail;
 		yield {
-			token: { id: tokenId++, text: heldReasoning, logprob: 0, special: false },
+			token: { id: tokenId++, text: tail, logprob: 0, special: false },
 			generated_text: null,
 			details: null,
 		} as TextGenerationStreamOutput;
