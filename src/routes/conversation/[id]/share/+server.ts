@@ -69,17 +69,31 @@ export async function POST({ params, locals }) {
 		.find({ filename: { $regex: `^${conversation._id}-` } })
 		.toArray();
 
-	await Promise.all(
-		files.map(async (file) => {
-			const newFilename = file.filename.replace(`${conversation._id}-`, `${shared._id}-`);
-			// copy files from `${conversation._id}-` to `${shared._id}-` by downloading and reuploaidng
-			const downloadStream = collections.bucket.openDownloadStream(file._id);
-			const uploadStream = collections.bucket.openUploadStream(newFilename, {
-				metadata: { ...file.metadata, conversation: shared._id.toString() },
-			});
-			downloadStream.pipe(uploadStream);
-		})
-	);
+	try {
+		await Promise.all(
+			files.map(
+				(file) =>
+					new Promise<void>((resolve, reject) => {
+						const newFilename = file.filename.replace(`${conversation._id}-`, `${shared._id}-`);
+						const downloadStream = collections.bucket.openDownloadStream(file._id);
+						const uploadStream = collections.bucket.openUploadStream(newFilename, {
+							metadata: { ...file.metadata, conversation: shared._id.toString() },
+						});
+						downloadStream
+							.on("error", reject)
+							.pipe(uploadStream)
+							.on("error", reject)
+							.on("finish", () => resolve());
+					})
+			)
+		);
+	} catch (err) {
+		// The share id is already published by hash. Leaving it in place would make
+		// the next share of this conversation return the same link with missing files.
+		await collections.sharedConversations.deleteOne({ _id: shared._id });
+		logger.error(err, "Failed to copy shared conversation files");
+		error(500, "Failed to copy conversation files");
+	}
 
 	return new Response(
 		JSON.stringify({
