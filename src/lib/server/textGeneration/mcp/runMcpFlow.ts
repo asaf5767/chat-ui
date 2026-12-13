@@ -38,7 +38,11 @@ import {
 } from "$lib/server/mcp/hf";
 import { buildImageRefResolver } from "./fileRefs";
 import { createVirtualFileExpander } from "$lib/server/mlFiles/expand";
-import { createThinkTagEscaper, unescapeThinkTags } from "$lib/utils/escapeThinkTags";
+import {
+	closeOpenThinkBlock,
+	createThinkTagEscaper,
+	unescapeThinkTags,
+} from "$lib/utils/escapeThinkTags";
 import { mlVirtualFilesEnabled } from "$lib/server/mlFiles/enabled";
 import {
 	AttachmentOverflowError,
@@ -1070,8 +1074,9 @@ export async function* runMcpFlow({
 
 				if (deltaContent && deltaContent.length > 0) {
 					if (thinkOpen) {
-						closer = reasoningEscaper.flush() + "</think>";
-						combined += closer + deltaContent;
+						const closed = closeOpenThinkBlock(deltaContent, reasoningEscaper.flush());
+						closer = closed.closer;
+						combined += closer + closed.rest;
 						thinkOpen = false;
 					} else {
 						combined += deltaContent;

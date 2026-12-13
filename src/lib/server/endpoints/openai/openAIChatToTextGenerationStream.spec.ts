@@ -69,6 +69,28 @@ describe("openAIChatToTextGenerationStream reasoning", () => {
 		).toContain("<think>one\n\ntwo");
 	});
 
+	it("closes a reasoning block when the stream ends without a content delta", async () => {
+		// The final answer is `generated_text`. A stop chunk after reasoning-only
+		// deltas used to leave the <think> block open, so the UI kept the whole
+		// message in the thinking state after the turn had finished.
+		let generated = "";
+		for await (const output of openAIChatToTextGenerationStream(
+			streamOf([{ reasoning: "only thoughts" }])
+		)) {
+			if (output.generated_text) generated = output.generated_text;
+		}
+		expect(generated).toBe("<think>only thoughts</think>");
+	});
+
+	it("does not emit a second closer when content already starts with one", async () => {
+		// Some providers send reasoning on its own channel and also prefix the
+		// first content delta with </think>. Closing again leaves a literal tag
+		// in the answer.
+		expect(await textFrom([{ reasoning: "step" }, { content: "</think>Answer." }])).toBe(
+			"<think>step</think>Answer."
+		);
+	});
+
 	it("accepts reasoning_content and reasoning_text as reasoning", async () => {
 		expect(await textFrom([{ reasoning_content: "rc" }, { content: "A." }])).toBe(
 			"<think>rc</think>A."
