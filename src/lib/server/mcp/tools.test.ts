@@ -85,6 +85,30 @@ describe("sanitizeJsonSchema", () => {
 		}
 	});
 
+	it("infers boolean, number, and array types from non-null defaults", () => {
+		// A property that only declares a default used to be stamped `type: "string"`.
+		// Strict providers then reject the whole tools array: a boolean default cannot
+		// live on a string, and the model is taught to pass "false" instead of false.
+		const out = sanitizeJsonSchema({
+			type: "object",
+			properties: {
+				flag: { description: "Open a pull request.", default: false },
+				retries: { description: "How many times to retry.", default: 3 },
+				ratio: { description: "Sampling ratio.", default: 0.5 },
+				tags: { description: "Labels.", default: ["a"] },
+			},
+		});
+		const props = out.properties as Record<string, Record<string, unknown>>;
+		expect(props.flag).toEqual({
+			description: "Open a pull request.",
+			default: false,
+			type: "boolean",
+		});
+		expect(props.retries).toMatchObject({ default: 3, type: "integer" });
+		expect(props.ratio).toMatchObject({ default: 0.5, type: "number" });
+		expect(props.tags).toMatchObject({ default: ["a"], type: "array" });
+	});
+
 	it("leaves typed/enum properties and non-null defaults untouched", () => {
 		const out = sanitizeJsonSchema(writeFileSchema);
 		const props = out.properties as Record<string, Record<string, unknown>>;
