@@ -85,6 +85,20 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * JSON Schema type implied by a non-null default. A missing `type` plus
+ * `default: false` (or `0`, or `[]`) is that type — stamping `"string"` makes
+ * the default contradict the schema, and strict providers reject the tool.
+ */
+function typeFromDefault(value: unknown): string | undefined {
+	if (typeof value === "boolean") return "boolean";
+	if (typeof value === "number") return Number.isInteger(value) ? "integer" : "number";
+	if (typeof value === "string") return "string";
+	if (Array.isArray(value)) return "array";
+	if (isPlainObject(value)) return "object";
+	return undefined;
+}
+
+/**
  * Normalize an MCP tool's JSON Schema so strict OpenAI-compatible providers
  * (e.g. Fireworks) accept it. Some MCP servers (notably hf.co/mcp's `write_file`)
  * emit properties like `{ description, default: null }` with no `type`; providers
@@ -135,7 +149,9 @@ export function sanitizeJsonSchema(schema: Record<string, unknown>): Record<stri
 	if (out.type === undefined && Object.keys(out).length > 0) {
 		if (OBJECT_IMPLYING_KEYWORDS.some((k) => k in out)) out.type = "object";
 		else if (ARRAY_IMPLYING_KEYWORDS.some((k) => k in out)) out.type = "array";
-		else if (!TYPE_IMPLYING_KEYWORDS.some((k) => k in out)) out.type = "string";
+		else if (!TYPE_IMPLYING_KEYWORDS.some((k) => k in out)) {
+			out.type = typeFromDefault(out.default) ?? "string";
+		}
 	}
 
 	return out;
